@@ -14,8 +14,8 @@ import {
   type GraphQLUserError,
   type ProductRuleProduct,
 } from "../lib/product-rules.server";
-import { isMarketDrivenShipping, loadPickupCheckoutStatus } from "../lib/pickup-checkout.server";
-import { DEFAULT_PICKUP_ONLY_MESSAGE, normalizeProductRules } from "../lib/product-rules";
+import { canRunAppFunctions, isMarketDrivenShipping, loadPickupCheckoutStatus } from "../lib/pickup-checkout.server";
+import { DEFAULT_PICKUP_ONLY_MESSAGE, PICKUP_ONLY_TAG, normalizeProductRules } from "../lib/product-rules";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -23,6 +23,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const product = productId ? await loadProduct(admin, productId) : null;
   const resolved = product ? resolveProductRules(product) : null;
   const marketDrivenShipping = await isMarketDrivenShipping(admin, session.shop);
+  const appFunctionsRun = await canRunAppFunctions(admin, session.shop);
   const [deliveryProfiles, pickupShippingProfileId, checkoutStatus] = await Promise.all([
     marketDrivenShipping ? Promise.resolve([]) : loadDeliveryProfiles(admin),
     loadPickupShippingProfile(session.shop),
@@ -33,6 +34,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     deliveryProfiles,
     pickupShippingProfileId,
     marketDrivenShipping,
+    appFunctionsRun,
     checkoutEnabled: checkoutStatus.available && checkoutStatus.enabled,
     rules: resolved?.rules ?? normalizeProductRules(null),
     usedLegacyFallback: resolved?.usedLegacyFallback ?? false,
@@ -119,9 +121,13 @@ export default function PickupOnlyPage() {
         <s-stack direction="block" gap="base">
           <s-checkbox label="Enable Pickup Only" checked={enabled} onChange={(event) => setEnabled((event.target as HTMLInputElement).checked)} disabled={!product || isSaving} />
           <s-text-field label="Storefront message" value={message} onInput={(event) => setMessage((event.target as HTMLInputElement).value)} disabled={!product || isSaving} />
-          {initial.marketDrivenShipping ? (
+          {initial.marketDrivenShipping && initial.appFunctionsRun ? (
             <s-paragraph>
               Your store uses market-driven shipping, so this rule is enforced at checkout: shipping and delivery options are hidden when the cart contains this product.
+            </s-paragraph>
+          ) : initial.marketDrivenShipping ? (
+            <s-paragraph>
+              Your store uses market-driven shipping. Enabling this rule tags the product {PICKUP_ONLY_TAG}. It stays off shipping as long as your Markets shipping rates only apply to a collection that leaves out that tag. The Product rules page has the steps.
             </s-paragraph>
           ) : (
             <s-paragraph>
@@ -130,12 +136,12 @@ export default function PickupOnlyPage() {
                 : "No pickup shipping profile is configured yet. Set one from the Product rules page before enabling this rule."}
             </s-paragraph>
           )}
-          {!initial.checkoutEnabled && (
+          {initial.appFunctionsRun && !initial.checkoutEnabled && (
             <s-banner tone={initial.marketDrivenShipping ? "warning" : "info"}>
               The Pickup Only checkout rule is off, so shipping isn&apos;t hidden at checkout yet. Turn it on from the Product rules page.
             </s-banner>
           )}
-          <s-link href="/app">{initial.marketDrivenShipping ? "Manage Pickup Only checkout rule" : "Manage pickup shipping profile"}</s-link>
+          <s-link href="/app">{!initial.marketDrivenShipping ? "Manage pickup shipping profile" : initial.appFunctionsRun ? "Manage Pickup Only checkout rule" : "Pickup Only shipping setup"}</s-link>
         </s-stack>
       </s-section>
     </s-page>

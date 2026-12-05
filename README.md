@@ -34,7 +34,8 @@ The `pickup-only-delivery` delivery customization function
 delivery group contains a product tagged `cpr-pickup-only`, it hides that
 group's shipping, local delivery and pickup-point options and leaves store
 pickup. Merchants turn it on with **Turn on checkout rule** on the Pickup Only
-tab of the Product rules page. This needs the `read_delivery_customizations`
+tab of the Product rules page. The button only shows on stores where the
+function can run (see Shipping models). This needs the `read_delivery_customizations`
 and `write_delivery_customizations` scopes, so existing stores must approve the
 new scopes after deploy.
 
@@ -51,12 +52,29 @@ are no merchant delivery profiles. The app checks
   default profile when the rule is turned off. Configure that profile in
   Shopify admin with only a local pickup delivery method.
 - **Market-driven stores:** the app doesn't read or write delivery profiles.
-  The profile picker and assignment check are hidden, and the checkout function
-  is the only enforcement.
+  The profile picker and assignment check are hidden.
 
-After the deploy is verified on a store with the market-driven shipping
-feature preview, submit Shopify's compatibility self-attestation form (linked
-from the upgrade guide) so merchants on this app can be moved over.
+**The checkout function only runs on Shopify Plus and development stores.**
+This is a custom app, and Shopify only runs Functions from custom apps on
+those plans. The live store is on Grow, so on market-driven shipping Pickup
+Only is enforced with Markets settings instead, which need no code:
+
+1. Create an automated collection with the condition *Product tag is not equal
+   to `cpr-pickup-only`*.
+2. In **Settings > Markets**, change the product condition on every shipping
+   and local delivery option from all products to that collection.
+3. Keep local pickup on at the store location.
+
+The app keeps the tag in sync with each product's rule, so the collection
+updates itself. The app reads `shop.plan` and, where the function can't run,
+shows these steps on the Product rules page instead of the **Turn on checkout
+rule** button.
+
+Shopify's compatibility self-attestation form (linked from the upgrade guide)
+mainly lets Shopify move merchants on the app to market-driven shipping
+automatically. For this one-store app, it's simpler to test the Markets setup on
+a feature-preview dev store, then opt the live store in manually and set up the
+collection the same day.
 
 After a customer submits Add to cart or Buy it now for an enabled Pickup Only
 product, the theme extension displays a confirmation message. This is

@@ -15,48 +15,90 @@ const SHIPPING_MODEL_TTL_MS = parseTtlMs(
   process.env.SHIPPING_MODEL_CACHE_TTL_MS,
   30 * 60 * 1000,
 );
-const shippingModelCache = new TtlCache<boolean>(SHIPPING_MODEL_TTL_MS);
+
+type ShopShippingContext = {
+  marketDrivenShipping: boolean;
+  // Whether this app's Shopify Functions run on the shop. The app is
+  // distributed as a custom app, and Shopify only runs Functions from custom
+  // apps on Shopify Plus and development stores. On other plans the
+  // pickup-only-delivery checkout rule can be created but never runs.
+  appFunctionsRun: boolean;
+};
+
+const shippingContextCache = new TtlCache<ShopShippingContext>(SHIPPING_MODEL_TTL_MS);
 
 export function clearShippingModelCache(shop?: string): void {
-  if (shop) shippingModelCache.delete(shop);
-  else shippingModelCache.clear();
+  if (shop) shippingContextCache.delete(shop);
+  else shippingContextCache.clear();
 }
 
-// Returns true when the shop is on market-driven shipping. If Shopify can't be
-// asked, falls back to the legacy model, which is what every shop used before
-// the rollout. The result is not cached in that case, so the next call retries.
-export async function isMarketDrivenShipping(
+// Reads the shop's shipping model and plan in one query. Returns null if
+// Shopify can't be asked; nothing is cached then, so the next call retries.
+async function loadShopShippingContext(
   admin: AdminApiContext,
   shop: string,
-): Promise<boolean> {
-  const cached = shippingModelCache.get(shop);
+): Promise<ShopShippingContext | null> {
+  const cached = shippingContextCache.get(shop);
   if (cached) return cached.value;
 
   try {
     const response = await admin.graphql(
       `#graphql
         query ShopShippingModel {
-          shop { features { marketDrivenShipping } }
+          shop {
+            features { marketDrivenShipping }
+            plan { shopifyPlus partnerDevelopment }
+          }
         }`,
     );
     const result = (await response.json()) as {
-      data?: { shop?: { features?: { marketDrivenShipping?: boolean } } };
+      data?: {
+        shop?: {
+          features?: { marketDrivenShipping?: boolean };
+          plan?: { shopifyPlus?: boolean; partnerDevelopment?: boolean };
+        };
+      };
       errors?: Array<{ message: string }>;
     };
-    const value = result.data?.shop?.features?.marketDrivenShipping;
-    if (typeof value !== "boolean") {
-      console.error("Could not read ShopFeatures.marketDrivenShipping", { shop, errors: result.errors });
-      return false;
+    const marketDrivenShipping = result.data?.shop?.features?.marketDrivenShipping;
+    const plan = result.data?.shop?.plan;
+    if (typeof marketDrivenShipping !== "boolean" || !plan) {
+      console.error("Could not read the shop's shipping model and plan", { shop, errors: result.errors });
+      return null;
     }
-    shippingModelCache.set(shop, value);
+    const value = {
+      marketDrivenShipping,
+      appFunctionsRun: Boolean(plan.shopifyPlus || plan.partnerDevelopment),
+    };
+    shippingContextCache.set(shop, value);
     return value;
   } catch (error) {
-    console.error("Could not read ShopFeatures.marketDrivenShipping", {
+    console.error("Could not read the shop's shipping model and plan", {
       shop,
       error: error instanceof Error ? error.message : String(error),
     });
-    return false;
+    return null;
   }
+}
+
+// Returns true when the shop is on market-driven shipping. If Shopify can't be
+// asked, falls back to the legacy model, which is what every shop used before
+// the rollout.
+export async function isMarketDrivenShipping(
+  admin: AdminApiContext,
+  shop: string,
+): Promise<boolean> {
+  return (await loadShopShippingContext(admin, shop))?.marketDrivenShipping ?? false;
+}
+
+// Returns true when the pickup-only-delivery checkout rule can run on the
+// shop. If Shopify can't be asked, returns false so the UI shows the Markets
+// setup, which works on every plan, rather than a rule that may not run.
+export async function canRunAppFunctions(
+  admin: AdminApiContext,
+  shop: string,
+): Promise<boolean> {
+  return (await loadShopShippingContext(admin, shop))?.appFunctionsRun ?? false;
 }
 
 export type PickupCheckoutStatus =

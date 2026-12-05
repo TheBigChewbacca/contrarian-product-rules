@@ -5,6 +5,8 @@ import {
   isLimitActive,
   normalizeProductRules,
   parseProductRules,
+  PICKUP_ONLY_TAG,
+  PREORDER_TAG,
   type ProductRulesV1,
 } from "./product-rules";
 import { TtlCache, parseTtlMs } from "./ttl-cache.server";
@@ -17,8 +19,8 @@ const KEY = "rules";
 // filter with a native Shopify `tag:` search instead of paging the whole
 // catalog into memory. The metafield stays the source of truth; tags are a
 // best-effort index kept in sync on save and repairable via backfillProductRuleTags.
-export const PICKUP_ONLY_TAG = "cpr-pickup-only";
-export const PREORDER_TAG = "cpr-preorder";
+// The tag values live in the shared module so the UI can show them too.
+export { PICKUP_ONLY_TAG, PREORDER_TAG };
 // Mirrors an active quantity limit so limited products can be listed with a
 // native Shopify tag: query. Only written outward: adding this tag by hand
 // does not create a limit (it has no numbers), see reconcileRulesFromTags.

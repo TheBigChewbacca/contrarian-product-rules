@@ -1,8 +1,6 @@
 export type RuleType =
   | "pickup_only"
   | "preorder"
-  | "prompt"
-  | "graphic"
   | "custom";
 
 export type RuleConditionOperator =
@@ -140,7 +138,7 @@ export function parseRuleSet(value: unknown): RuleSet | null {
         return {
           id,
           name,
-          type: ["pickup_only", "preorder", "prompt", "graphic", "custom"].includes(type)
+          type: ["pickup_only", "preorder", "custom"].includes(type)
             ? (type as RuleType)
             : "custom",
           priority,

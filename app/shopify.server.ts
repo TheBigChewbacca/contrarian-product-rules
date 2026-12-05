@@ -20,6 +20,9 @@ const requiredScopes = [
   // The Pickup Only checkout function (extensions/pickup-only-delivery).
   "read_delivery_customizations",
   "write_delivery_customizations",
+  // Shopify requires this for any app that declares an [app_proxy] (the
+  // quantity-limit storefront check at /apps/cpr).
+  "write_app_proxy",
 ];
 
 const configuredScopes = (process.env.SCOPES ?? "")

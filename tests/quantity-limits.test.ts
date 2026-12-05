@@ -67,6 +67,7 @@ import {
   removeOrderPurchases,
   resetLifetimeCount,
   clearLimitCache,
+  resolveVariantProducts,
 } from "../app/lib/quantity-limits.server";
 import { customerKeyFor, evaluateLimits, parseCartItems } from "../app/lib/quantity-limits";
 import { parseProductRules } from "../app/lib/product-rules";
@@ -209,5 +210,19 @@ describe("loadLimitedProducts", () => {
       perOrder: 2,
       lifetime: 5,
     });
+  });
+});
+
+describe("resolveVariantProducts", () => {
+  it("maps add-to-cart variant ids to product ids and caches them", async () => {
+    const admin = createFakeAdmin({
+      VariantProducts: () => ({
+        data: { nodes: [{ id: "gid://shopify/ProductVariant/222", product: { id: "gid://shopify/Product/111" } }, null] },
+      }),
+    });
+
+    expect(await resolveVariantProducts(admin.admin, ["222", "999"])).toEqual(new Map([["222", "111"]]));
+    expect(await resolveVariantProducts(admin.admin, ["222"])).toEqual(new Map([["222", "111"]]));
+    expect(admin.calls).toHaveLength(1);
   });
 });

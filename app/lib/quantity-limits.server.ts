@@ -212,6 +212,51 @@ export async function loadLimitedProducts(
   return limited;
 }
 
+// Variant -> product ids, so the storefront can send just the variant id its
+// add-to-cart form carries (the form has no product id on every theme). A
+// variant never changes product, so this is cached for a good while.
+const variantProductCache = new TtlCache<string | null>(10 * 60 * 1000);
+
+export async function resolveVariantProducts(
+  admin: AdminApiContext,
+  variantIds: string[],
+): Promise<Map<string, string>> {
+  const resolved = new Map<string, string>();
+  const missing: string[] = [];
+  for (const variantId of variantIds) {
+    const cached = variantProductCache.get(variantId);
+    if (!cached) missing.push(variantId);
+    else if (cached.value) resolved.set(variantId, cached.value);
+  }
+  if (missing.length === 0) return resolved;
+
+  const response = await admin.graphql(
+    `#graphql
+      query VariantProducts($ids: [ID!]!) {
+        nodes(ids: $ids) {
+          ... on ProductVariant { id product { id } }
+        }
+      }`,
+    { variables: { ids: missing.map((id) => `gid://shopify/ProductVariant/${id}`) } },
+  );
+  const result = (await response.json()) as {
+    data?: { nodes: Array<{ id: string; product: { id: string } } | null> };
+    errors?: Array<{ message: string }>;
+  };
+  if (result.errors?.length || !result.data) {
+    throw new Error(`Unable to resolve variants: ${result.errors?.map((e) => e.message).join("; ")}`);
+  }
+  for (const node of result.data.nodes) {
+    if (!node) continue;
+    const variantId = numericId(node.id);
+    const productId = numericId(node.product.id);
+    variantProductCache.set(variantId, productId);
+    resolved.set(variantId, productId);
+  }
+  return resolved;
+}
+
 export function clearLimitCache(): void {
   limitCache.clear();
+  variantProductCache.clear();
 }

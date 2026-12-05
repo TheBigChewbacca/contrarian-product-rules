@@ -107,8 +107,15 @@ function setup({
     ProductRulesSave: saveOk,
     ProductRuleTagsAdd: tagsOk("tagsAdd"),
     ProductRuleTagsRemove: tagsOk("tagsRemove"),
+    // Mirrors the real query, which reads the plan alongside the shipping
+    // model and treats a response without either as "unknown -> legacy".
     ShopShippingModel: () => ({
-      data: { shop: { features: { marketDrivenShipping } } },
+      data: {
+        shop: {
+          features: { marketDrivenShipping },
+          plan: { shopifyPlus: false, partnerDevelopment: false },
+        },
+      },
     }),
     ProductRulesDeliveryProfiles: () => ({
       data: {

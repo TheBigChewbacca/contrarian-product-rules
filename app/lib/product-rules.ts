@@ -196,3 +196,9 @@ export function normalizeProductRules(
 export function isRuleActive(rules: ProductRulesV1, rule: "pickup_only" | "preorder"): boolean {
   return rule === "preorder" ? rules.preorder?.enabled === true : rules.pickup_only.enabled;
 }
+
+// Product tags mirroring each rule's enabled state (see syncProductRuleTags in
+// product-rules.server.ts). The checkout function and the Markets shipping
+// setup both key off PICKUP_ONLY_TAG.
+export const PICKUP_ONLY_TAG = "cpr-pickup-only";
+export const PREORDER_TAG = "cpr-preorder";

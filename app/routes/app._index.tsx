@@ -7,6 +7,7 @@ import {
   createDefaultPreorderRule,
   isRuleActive,
   normalizeProductRules,
+  PICKUP_ONLY_TAG,
   type ProductRulesV1,
 } from "../lib/product-rules";
 import {
@@ -29,6 +30,7 @@ import {
   type PickupProfileMismatch,
 } from "../lib/product-rules.server";
 import {
+  canRunAppFunctions,
   enablePickupCheckout,
   isMarketDrivenShipping,
   loadPickupCheckoutStatus,
@@ -52,7 +54,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   // Merchant delivery profiles don't exist on market-driven shops, so the
   // profile picker and assignment audit only load on legacy shops.
+  // Both read the same cached shop query, so the second costs no API call.
   const marketDrivenShipping = await isMarketDrivenShipping(admin, session.shop);
+  const appFunctionsRun = await canRunAppFunctions(admin, session.shop);
   const [productsPage, deliveryProfiles, pickupShippingProfileId, checkoutStatus] = await Promise.all([
     loadProductRuleSummaries(admin, shopifySearch, cursor),
     marketDrivenShipping ? Promise.resolve([]) : loadDeliveryProfiles(admin),
@@ -64,6 +68,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     deliveryProfiles,
     pickupShippingProfileId,
     marketDrivenShipping,
+    appFunctionsRun,
     checkoutStatus,
     rule,
     search,
@@ -208,6 +213,7 @@ export default function Index() {
     deliveryProfiles,
     pickupShippingProfileId,
     marketDrivenShipping,
+    appFunctionsRun,
     checkoutStatus,
     rule,
     search,
@@ -315,6 +321,7 @@ export default function Index() {
         {activeRule === "pickup" && (
           <PickupCheckoutBanner
             marketDrivenShipping={marketDrivenShipping}
+            appFunctionsRun={appFunctionsRun}
             status={checkoutStatus}
             submitting={checkoutFetcher.state !== "idle"}
             result={checkoutFetcher.data}
@@ -396,16 +403,60 @@ export default function Index() {
 
 type PickupCheckoutBannerProps = {
   marketDrivenShipping: boolean;
+  appFunctionsRun: boolean;
   status: Awaited<ReturnType<typeof loadPickupCheckoutStatus>>;
   submitting: boolean;
   result: { ok: boolean; message?: string; checkoutMessage?: string } | undefined;
   onEnable: () => void;
 };
 
-// Pickup Only is enforced at checkout by the pickup-only-delivery function.
-// On market-driven shops that is the only enforcement, so an inactive rule is
-// a warning there. On legacy shops the profile sync still applies.
-function PickupCheckoutBanner({ marketDrivenShipping, status, submitting, result, onEnable }: PickupCheckoutBannerProps) {
+// Steps for keeping Pickup Only products off shipping with Markets settings.
+// This works on every plan, because it needs no Shopify Function: shipping
+// rates only apply to products in a collection that leaves out the Pickup Only
+// tag, and the app keeps that tag in sync with each product's rule.
+function MarketsPickupSetupSteps() {
+  return (
+    <ol>
+      <li>
+        In <strong>Products &gt; Collections</strong>, create an automated collection with the condition{" "}
+        <strong>Product tag is not equal to {PICKUP_ONLY_TAG}</strong>. You can remove it from the Online Store so
+        customers don&apos;t see it.
+      </li>
+      <li>
+        In <strong>Settings &gt; Markets</strong>, open each market&apos;s shipping options and change the product
+        condition on every shipping and local delivery option from all products to that collection.
+      </li>
+      <li>Keep local pickup turned on at your store location.</li>
+    </ol>
+  );
+}
+
+// Pickup Only is enforced at checkout by the pickup-only-delivery function
+// where the shop's plan lets it run (Plus and development stores, because this
+// is a custom app). Elsewhere the banner points to the Markets setup instead
+// of offering a rule that would never run. On legacy shops the profile sync
+// still applies either way.
+function PickupCheckoutBanner({ marketDrivenShipping, appFunctionsRun, status, submitting, result, onEnable }: PickupCheckoutBannerProps) {
+  if (!appFunctionsRun) {
+    return marketDrivenShipping ? (
+      <s-banner tone="warning">
+        <p>
+          Your store uses market-driven shipping, so shipping profiles no longer keep Pickup Only products from
+          shipping. Set up your shipping rates so they skip Pickup Only products:
+        </p>
+        <MarketsPickupSetupSteps />
+        <p>Turning Pickup Only on or off in this app adds or removes the {PICKUP_ONLY_TAG} tag, so the collection stays up to date.</p>
+      </s-banner>
+    ) : (
+      <s-banner tone="info">
+        <p>
+          Pickup Only products are kept off shipping by the pickup shipping profile. When your store moves to
+          market-driven shipping, shipping profiles go away, and you&apos;ll set this up in Markets instead:
+        </p>
+        <MarketsPickupSetupSteps />
+      </s-banner>
+    );
+  }
   if (result?.ok && result.checkoutMessage) {
     return <s-banner tone="success"><p>{result.checkoutMessage}</p></s-banner>;
   }

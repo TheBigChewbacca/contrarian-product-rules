@@ -4,6 +4,8 @@ import {
   createDefaultPreorderRule,
   normalizeProductRules,
   parseProductRules,
+  PICKUP_ONLY_TAG,
+  PREORDER_TAG,
   type ProductRulesV1,
 } from "./product-rules";
 import { TtlCache, parseTtlMs } from "./ttl-cache.server";
@@ -16,8 +18,8 @@ const KEY = "rules";
 // filter with a native Shopify `tag:` search instead of paging the whole
 // catalog into memory. The metafield stays the source of truth; tags are a
 // best-effort index kept in sync on save and repairable via backfillProductRuleTags.
-export const PICKUP_ONLY_TAG = "cpr-pickup-only";
-export const PREORDER_TAG = "cpr-preorder";
+// The tag values live in the shared module so the UI can show them too.
+export { PICKUP_ONLY_TAG, PREORDER_TAG };
 
 export function productRuleTag(ruleKey: "pickup_only" | "preorder"): string {
   return ruleKey === "preorder" ? PREORDER_TAG : PICKUP_ONLY_TAG;

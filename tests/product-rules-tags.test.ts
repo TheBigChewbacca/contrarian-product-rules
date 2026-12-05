@@ -6,6 +6,7 @@ const prismaMock = vi.hoisted(() => ({
 vi.mock("../app/db.server", () => ({ default: prismaMock }));
 
 import {
+  LIMIT_TAG,
   PICKUP_ONLY_TAG,
   PREORDER_TAG,
   clearShopSettingsCache,
@@ -195,8 +196,18 @@ describe("syncProductRuleTags", () => {
     });
     expect(fake.callsTo("ProductRuleTagsRemove")[0].variables).toEqual({
       id: PRODUCT_ID,
-      tags: [PREORDER_TAG],
+      tags: [PREORDER_TAG, LIMIT_TAG],
     });
+  });
+
+  it("mirrors an active quantity limit as a tag, but not a limit with no numbers", async () => {
+    const fake = setup({ product: productQuery({ tags: [] }) });
+    await syncProductRuleTags(fake.admin, PRODUCT_ID, rules({ limit: { enabled: true, perOrder: 2, lifetime: 0 } }));
+    expect(fake.callsTo("ProductRuleTagsAdd")[0].variables.tags).toEqual([LIMIT_TAG]);
+
+    const empty = setup({ product: productQuery({ tags: [] }) });
+    await syncProductRuleTags(empty.admin, PRODUCT_ID, rules({ limit: { enabled: true, perOrder: 0, lifetime: 0 } }));
+    expect(empty.callsTo("ProductRuleTagsAdd")).toHaveLength(0);
   });
 
   it("skips the add call when no rule is enabled", async () => {
@@ -208,6 +219,7 @@ describe("syncProductRuleTags", () => {
     expect(fake.callsTo("ProductRuleTagsRemove")[0].variables.tags).toEqual([
       PICKUP_ONLY_TAG,
       PREORDER_TAG,
+      LIMIT_TAG,
     ]);
   });
 

@@ -2,6 +2,7 @@ import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import {
   createDefaultPreorderRule,
+  isLimitActive,
   normalizeProductRules,
   parseProductRules,
   PICKUP_ONLY_TAG,
@@ -20,6 +21,10 @@ const KEY = "rules";
 // best-effort index kept in sync on save and repairable via backfillProductRuleTags.
 // The tag values live in the shared module so the UI can show them too.
 export { PICKUP_ONLY_TAG, PREORDER_TAG };
+// Mirrors an active quantity limit so limited products can be listed with a
+// native Shopify tag: query. Only written outward: adding this tag by hand
+// does not create a limit (it has no numbers), see reconcileRulesFromTags.
+export const LIMIT_TAG = "cpr-quantity-limit";
 
 export function productRuleTag(ruleKey: "pickup_only" | "preorder"): string {
   return ruleKey === "preorder" ? PREORDER_TAG : PICKUP_ONLY_TAG;
@@ -620,6 +625,7 @@ export async function syncProductRuleTags(
   const tagsToRemove: string[] = [];
   (rules.pickup_only.enabled ? tagsToAdd : tagsToRemove).push(PICKUP_ONLY_TAG);
   (rules.preorder?.enabled ? tagsToAdd : tagsToRemove).push(PREORDER_TAG);
+  (isLimitActive(rules.limit) ? tagsToAdd : tagsToRemove).push(LIMIT_TAG);
 
   const errors: GraphQLUserError[] = [];
 
@@ -679,7 +685,8 @@ export async function backfillProductRuleTags(
     const wantsPreorderTag = rules.preorder?.enabled === true;
     const hasCorrectTags =
       tagSet.has(PICKUP_ONLY_TAG) === wantsPickupTag &&
-      tagSet.has(PREORDER_TAG) === wantsPreorderTag;
+      tagSet.has(PREORDER_TAG) === wantsPreorderTag &&
+      tagSet.has(LIMIT_TAG) === isLimitActive(rules.limit);
     if (hasCorrectTags) continue;
 
     const productErrors = await syncProductRuleTags(admin, product.id, rules);

@@ -2,18 +2,36 @@
   Contrarian Product Rules storefront embed.
 
   Product rule storefront embed. Checkout and shipping enforcement are not
-  implemented in this phase.
+  implemented in this phase. Quantity limits are checked on the product page
+  and cart through the app proxy (/apps/cpr/check); see
+  product-rules-rule-limits.js.
 {% endcomment %}
 
 {%- liquid
   assign cpr_is_product_page = false
   assign cpr_rules = blank
   assign cpr_legacy_pickup_only = false
+  assign cpr_limit_active = false
+  assign cpr_cart_limited = false
+  assign cpr_variant_ids = ''
+
+  for cpr_item in cart.items
+    if cpr_item.product.metafields.contrarian_product_rules.rules.value.limit.enabled
+      assign cpr_cart_limited = true
+      break
+    endif
+  endfor
 
   if request.page_type == 'product' and product != blank
     assign cpr_is_product_page = true
     assign cpr_rules = product.metafields.contrarian_product_rules.rules.value
     assign cpr_legacy_pickup_only = product.metafields.custom.in_store_pickup_only.value
+    if cpr_rules.limit.enabled
+      assign cpr_limit_active = true
+    endif
+    for cpr_variant in product.variants
+      assign cpr_variant_ids = cpr_variant_ids | append: cpr_variant.id | append: ','
+    endfor
   endif
 -%}
 
@@ -30,6 +48,10 @@
   data-cpr-legacy-pickup-only='{{ cpr_legacy_pickup_only | default: false | json | escape }}'
   data-cpr-module-pickup-only="{{ 'product-rules-rule-pickup-only.js' | asset_url }}"
   data-cpr-module-preorder="{{ 'product-rules-rule-preorder.js' | asset_url }}"
+  data-cpr-module-limits="{{ 'product-rules-rule-limits.js' | asset_url }}"
+  data-cpr-limit-active="{{ cpr_limit_active }}"
+  data-cpr-cart-limited="{{ cpr_cart_limited }}"
+  data-cpr-variant-ids="{{ cpr_variant_ids }}"
   hidden
 ></div>
 

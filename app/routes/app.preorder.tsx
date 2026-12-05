@@ -103,11 +103,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     updates.map(async ({ productId, preorder }) => {
       const product = await loadProduct(admin, productId);
       const existing = product ? resolveProductRules(product).rules : normalizeProductRules(null);
-      const errors = await saveProductRules(admin, productId, {
-        version: 1,
-        pickup_only: existing.pickup_only,
-        preorder,
-      });
+      const errors = await saveProductRules(admin, productId, { ...existing, preorder });
       if (errors.length > 0) return errors;
       return syncPreorderCollection(admin, productId, preorder.enabled, preorderCollectionId);
     }),

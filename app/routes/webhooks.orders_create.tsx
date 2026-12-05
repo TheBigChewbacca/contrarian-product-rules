@@ -2,6 +2,7 @@ import type { ActionFunctionArgs } from "react-router";
 import { authenticate, unauthenticated } from "../shopify.server";
 import { processPreorderOrder } from "../lib/preorder-orders.server";
 import { isRetryable } from "../lib/webhook-retry.server";
+import { recordOrderPurchases } from "../lib/quantity-limits.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { shop, topic, payload } = await authenticate.webhook(request);
@@ -12,6 +13,18 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (!orderId) {
     console.error(`${topic}: no admin_graphql_api_id in payload`, { shop });
     return new Response();
+  }
+
+  // Feeds the lifetime quantity limits. Idempotent, so a retry is safe.
+  try {
+    await recordOrderPurchases(shop, payload);
+  } catch (error) {
+    console.error("Recording order purchases threw", {
+      shop,
+      orderId,
+      error: error instanceof Error ? error.message : error,
+    });
+    return new Response(null, { status: 500 });
   }
 
   const { admin } = await unauthenticated.admin(shop);

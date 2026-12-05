@@ -39,3 +39,32 @@ model ShopSettings {
   pickupShippingProfileId  String?
   preorderCollectionId     String?
 }
+
+// One row per product per order, written by the orders/create webhook. This is
+// the source of truth for lifetime quantity limits. customerKey is the
+// Shopify customer id when the order has one, otherwise the lowercased email.
+model PurchaseLedger {
+  id          String   @id @default(cuid())
+  shop        String
+  orderId     String
+  productId   String
+  quantity    Int
+  customerKey String
+  email       String?
+  orderedAt   DateTime
+
+  @@unique([orderId, productId])
+  @@index([shop, productId, customerKey])
+}
+
+// "Reset lifetime count": purchases ordered before resetAt stop counting.
+// customerKey null resets everyone for that product. Rows are kept as a log.
+model LimitReset {
+  id          String   @id @default(cuid())
+  shop        String
+  productId   String
+  customerKey String?
+  resetAt     DateTime @default(now())
+
+  @@index([shop, productId])
+}

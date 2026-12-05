@@ -21,6 +21,7 @@ export default function App() {
         <s-link href="/app">Product Rules</s-link>
         <s-link href="/app/pickup">Pickup Only</s-link>
         <s-link href="/app/preorder">Preorder</s-link>
+        <s-link href="/app/limits">Quantity limits</s-link>
       </s-app-nav>
       <Outlet />
     </AppProvider>

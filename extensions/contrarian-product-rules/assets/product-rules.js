@@ -53,6 +53,14 @@
         ? pickupOnly.message
         : 'This item is available for in-store pickup only.';
 
+    // Quantity limits load on a limited product page, or on any page whose
+    // cart holds a limited product (so the checkout button can be checked).
+    if (appEl.dataset.cprLimitActive === 'true' || appEl.dataset.cprCartLimited === 'true') {
+      loadModule(appEl.dataset.cprModuleLimits).then(function (mod) {
+        mod.applyLimitRule();
+      });
+    }
+
     if (appEl.dataset.cprProductPage !== 'true') return;
 
     var preorder =

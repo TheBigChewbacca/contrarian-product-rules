@@ -31,10 +31,28 @@ export interface PreorderRule {
   showCountdown: boolean;
 }
 
+// Quantity limits per customer. 0 means "no limit of that kind". Enforced on
+// the storefront only (see app/lib/quantity-limits.ts).
+export interface LimitRule {
+  enabled: boolean;
+  perOrder: number;
+  lifetime: number;
+}
+
 export interface ProductRulesV1 {
   version: 1;
   pickup_only: PickupOnlyRule;
   preorder?: PreorderRule;
+  limit?: LimitRule;
+}
+
+export function createDefaultLimitRule(): LimitRule {
+  return { enabled: false, perOrder: 0, lifetime: 0 };
+}
+
+function parseLimitCount(value: unknown): number {
+  const count = typeof value === "string" ? Number(value) : value;
+  return typeof count === "number" && Number.isInteger(count) && count > 0 ? count : 0;
 }
 
 export function createRuleTarget(
@@ -116,6 +134,7 @@ export function parseProductRules(value: unknown): ProductRulesV1 | null {
   if (isRecord(legacy) && !Array.isArray(legacy.rules) && legacy.version === CURRENT_RULES_VERSION) {
     const pickupOnly = isRecord(legacy.pickup_only) ? legacy.pickup_only : null;
     const preorder = isRecord(legacy.preorder) ? legacy.preorder : null;
+    const limit = isRecord(legacy.limit) ? legacy.limit : null;
     if (!pickupOnly && !preorder) {
       return null;
     }
@@ -138,6 +157,13 @@ export function parseProductRules(value: unknown): ProductRulesV1 | null {
             showCountdown: preorder.showCountdown === true,
           }
         : createDefaultPreorderRule(),
+      limit: limit
+        ? {
+            enabled: limit.enabled === true,
+            perOrder: parseLimitCount(limit.perOrder),
+            lifetime: parseLimitCount(limit.lifetime),
+          }
+        : undefined,
     };
   }
 
@@ -195,6 +221,11 @@ export function normalizeProductRules(
 
 export function isRuleActive(rules: ProductRulesV1, rule: "pickup_only" | "preorder"): boolean {
   return rule === "preorder" ? rules.preorder?.enabled === true : rules.pickup_only.enabled;
+}
+
+// A limit rule only does anything if it is on and sets at least one number.
+export function isLimitActive(limit: LimitRule | undefined): limit is LimitRule {
+  return !!limit && limit.enabled && (limit.perOrder > 0 || limit.lifetime > 0);
 }
 
 // Product tags mirroring each rule's enabled state (see syncProductRuleTags in

@@ -4,6 +4,11 @@ const mocks = vi.hoisted(() => ({
   authenticateWebhook: vi.fn(),
   unauthenticatedAdmin: vi.fn(),
   processPreorderOrder: vi.fn(),
+  recordOrderPurchases: vi.fn(),
+}));
+
+vi.mock("../app/lib/quantity-limits.server", () => ({
+  recordOrderPurchases: mocks.recordOrderPurchases,
 }));
 
 vi.mock("../app/shopify.server", () => ({
@@ -35,6 +40,16 @@ describe("orders/create webhook", () => {
       payload: { admin_graphql_api_id: ORDER_ID },
     });
     mocks.unauthenticatedAdmin.mockResolvedValue({ admin });
+    mocks.recordOrderPurchases.mockResolvedValue(0);
+  });
+
+  it("records the order for lifetime quantity limits and retries if that fails", async () => {
+    mocks.processPreorderOrder.mockResolvedValue({ processed: false, errors: [] });
+    expect((await callAction()).status).toBe(200);
+    expect(mocks.recordOrderPurchases).toHaveBeenCalledWith(SHOP, { admin_graphql_api_id: ORDER_ID });
+
+    mocks.recordOrderPurchases.mockRejectedValue(new Error("db down"));
+    expect((await callAction()).status).toBe(500);
   });
 
   it("processes the order with an offline admin client and returns 200", async () => {

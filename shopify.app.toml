@@ -58,12 +58,23 @@ api_version = "2026-07"
   topics = [ "orders/create" ]
 
   [[webhooks.subscriptions]]
+  uri = "/webhooks/orders_cancelled"
+  topics = [ "orders/cancelled" ]
+
+  [[webhooks.subscriptions]]
   uri = "/webhooks/products_update"
   topics = [ "products/update" ]
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/products_create"
   topics = [ "products/create" ]
+
+# Storefront quantity-limit checks: /apps/cpr/check on the shop's domain is
+# forwarded here, signed by Shopify. Needs `shopify app deploy` to take effect.
+[app_proxy]
+url = "https://contrarian-product-rules-198806279895.us-west1.run.app/apps/cpr"
+subpath = "cpr"
+prefix = "apps"
 
 [auth]
 redirect_urls = [

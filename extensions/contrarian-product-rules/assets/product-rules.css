@@ -133,3 +133,22 @@ html.cpr-has-preorder-rule.cpr-has-pickup-only-rule .cpr-pickup-only-notice {
   cursor: wait;
   opacity: 0.65;
 }
+
+.cpr-limit-alert {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #b42318;
+  border-radius: 6px;
+  background: #fef3f2;
+  color: #7a271a;
+  font-size: 0.95em;
+  line-height: 1.4;
+}
+
+.cpr-limit-alert p {
+  margin: 0;
+}
+
+.cpr-limit-alert p + p {
+  margin-top: 4px;
+}

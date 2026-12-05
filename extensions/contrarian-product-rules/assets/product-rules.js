@@ -29,7 +29,7 @@
     var appEl = document.querySelector('[data-cpr-app]');
     if (!appEl) return;
 
-    document.querySelectorAll('[data-cpr-pickup-notice], [data-cpr-add-confirmation]').forEach(function (el) {
+    document.querySelectorAll('[data-cpr-pickup-notice], [data-cpr-add-confirmation], [data-cpr-limit-notice]').forEach(function (el) {
       el.remove();
     });
     document.querySelectorAll('.cpr-confirmation-anchor').forEach(function (el) {
@@ -53,9 +53,14 @@
         ? pickupOnly.message
         : 'This item is available for in-store pickup only.';
 
-    // Quantity limits load on a limited product page, or on any page whose
-    // cart holds a limited product (so the checkout button can be checked).
-    if (appEl.dataset.cprLimitActive === 'true' || appEl.dataset.cprCartLimited === 'true') {
+    // Quantity limits load on a limited product page, a listing with a limited
+    // product (quick-add), or any page whose cart holds a limited product (so
+    // the checkout button can be checked).
+    if (
+      appEl.dataset.cprLimitActive === 'true' ||
+      appEl.dataset.cprCartLimited === 'true' ||
+      appEl.dataset.cprPageLimited === 'true'
+    ) {
       loadModule(appEl.dataset.cprModuleLimits).then(function (mod) {
         mod.applyLimitRule();
       });

@@ -13,6 +13,7 @@
   assign cpr_legacy_pickup_only = false
   assign cpr_limit_active = false
   assign cpr_cart_limited = false
+  assign cpr_page_limited = false
   assign cpr_variant_ids = ''
 
   for cpr_item in cart.items
@@ -21,6 +22,24 @@
       break
     endif
   endfor
+
+  # Collection and search pages have quick-add buttons, so a limited product
+  # in the listing turns the add-to-cart check on there too.
+  if request.page_type == 'collection'
+    for cpr_listed in collection.products
+      if cpr_listed.metafields.contrarian_product_rules.rules.value.limit.enabled
+        assign cpr_page_limited = true
+        break
+      endif
+    endfor
+  elsif request.page_type == 'search'
+    for cpr_listed in search.results
+      if cpr_listed.object_type == 'product' and cpr_listed.metafields.contrarian_product_rules.rules.value.limit.enabled
+        assign cpr_page_limited = true
+        break
+      endif
+    endfor
+  endif
 
   if request.page_type == 'product' and product != blank
     assign cpr_is_product_page = true
@@ -51,6 +70,8 @@
   data-cpr-module-limits="{{ 'product-rules-rule-limits.js' | asset_url }}"
   data-cpr-limit-active="{{ cpr_limit_active }}"
   data-cpr-cart-limited="{{ cpr_cart_limited }}"
+  data-cpr-page-limited="{{ cpr_page_limited }}"
+  data-cpr-logged-in="{% if customer %}true{% else %}false{% endif %}"
   data-cpr-variant-ids="{{ cpr_variant_ids }}"
   hidden
 ></div>

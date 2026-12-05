@@ -152,3 +152,25 @@ html.cpr-has-preorder-rule.cpr-has-pickup-only-rule .cpr-pickup-only-notice {
 .cpr-limit-alert p + p {
   margin-top: 4px;
 }
+
+.cpr-limit-notice {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  background: #f9fafb;
+  font-size: 0.95em;
+  line-height: 1.4;
+}
+
+.cpr-limit-notice p {
+  margin: 0;
+}
+
+.cpr-limit-notice__text {
+  font-weight: 600;
+}
+
+.cpr-limit-notice__bought {
+  margin-top: 2px !important;
+}

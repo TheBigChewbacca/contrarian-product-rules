@@ -9,9 +9,10 @@
 // This is a convenience layer, not a security boundary: it fails open on any
 // error or timeout, and can't stop someone using a direct checkout link.
 
-import { PAYMENT_BUTTON_SELECTOR } from './product-rules-core.js';
+import { PAYMENT_BUTTON_SELECTOR, mountProductOverlay } from './product-rules-core.js';
 
 const CHECK_URL = '/apps/cpr/check';
+const STATUS_URL = '/apps/cpr/status';
 const CHECK_TIMEOUT_MS = 4000;
 const CHECKOUT_SELECTOR = 'button[name="checkout"], input[name="checkout"], a[href*="/checkout"]';
 
@@ -30,13 +31,18 @@ function toQuery(items) {
 }
 
 // Resolves to a list of violation messages. Any failure resolves to [].
-async function findViolations(extraItems) {
+// `extraVariants` is what an add-to-cart form is about to add, as
+// { productId: <variant id>, quantity }: forms carry a variant id, not a
+// product id, so the app resolves it.
+async function findViolations(extraVariants) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
   try {
-    const items = (await fetchCartItems()).concat(extraItems);
-    if (items.length === 0) return [];
-    const response = await fetch(`${CHECK_URL}?items=${encodeURIComponent(toQuery(items))}`, {
+    const items = await fetchCartItems();
+    if (items.length === 0 && extraVariants.length === 0) return [];
+    let query = `items=${encodeURIComponent(toQuery(items))}`;
+    if (extraVariants.length > 0) query += `&variants=${encodeURIComponent(toQuery(extraVariants))}`;
+    const response = await fetch(`${CHECK_URL}?${query}`, {
       headers: { Accept: 'application/json' },
       credentials: 'same-origin',
       signal: controller.signal,
@@ -66,19 +72,82 @@ function showAlert(anchor, messages, placement) {
   else document.body.prepend(alert);
 }
 
-// Items an add-to-cart form would add, if the form belongs to the product on
-// this page. Other forms (recommendations etc.) are left to the cart check.
-function itemsForForm(appEl, form) {
-  if (appEl.dataset.cprProductPage !== 'true' || appEl.dataset.cprLimitActive !== 'true') return null;
-  const variantInput = form.querySelector('[name="id"]');
-  const variantIds = (appEl.dataset.cprVariantIds || '').split(',');
-  if (!variantInput || !variantIds.includes(String(variantInput.value))) return null;
-  const quantityInput = form.querySelector('[name="quantity"]');
-  const quantity = Math.max(1, parseInt(quantityInput && quantityInput.value, 10) || 1);
-  return [{ productId: appEl.dataset.cprProductId, quantity }];
+// The variant and quantity an add-to-cart form is about to add. FormData is
+// used because themes (Dawn and its descendants) keep the quantity input
+// outside the <form> element and link it with a form="..." attribute, which
+// form.querySelector would miss.
+function itemsForForm(form) {
+  const data = new FormData(form);
+  const variantId = data.get('id');
+  if (!variantId || !/^\d+$/.test(String(variantId))) return null;
+  const quantity = Math.max(1, parseInt(data.get('quantity'), 10) || 1);
+  return [{ productId: String(variantId), quantity }];
+}
+
+function describeLimit(rule) {
+  const parts = [];
+  if (rule.perOrder > 0) parts.push(`Limit ${rule.perOrder} per order`);
+  if (rule.lifetime > 0) parts.push(`Limit ${rule.lifetime} per customer`);
+  return parts.join(' · ');
+}
+
+// Shows "Limit 2 per order · Limit 5 per customer" by the add-to-cart button,
+// plus how many the logged-in customer has already bought.
+function renderNotice(appEl) {
+  if (appEl.dataset.cprProductPage !== 'true' || appEl.dataset.cprLimitActive !== 'true') return;
+  let rules = null;
+  try {
+    rules = JSON.parse(appEl.dataset.cprRules);
+  } catch (error) {
+    return;
+  }
+  const rule = rules && rules.limit;
+  if (!rule || !(rule.enabled == 1)) return;
+  const perOrder = parseInt(rule.perOrder, 10) || 0;
+  const lifetime = parseInt(rule.lifetime, 10) || 0;
+  if (perOrder <= 0 && lifetime <= 0) return;
+
+  const el = document.createElement('div');
+  el.className = 'cpr-limit-notice';
+  el.dataset.cprLimitNotice = 'true';
+  el.setAttribute('role', 'status');
+  const text = document.createElement('p');
+  text.className = 'cpr-limit-notice__text';
+  text.textContent = describeLimit({ perOrder, lifetime });
+  el.appendChild(text);
+  const bought = document.createElement('p');
+  bought.className = 'cpr-limit-notice__bought';
+  bought.hidden = true;
+  el.appendChild(bought);
+
+  mountProductOverlay(el, {
+    fallback: (overlayEl) =>
+      (document.querySelector('main') || document.querySelector("[role='main']") || document.body).prepend(
+        overlayEl,
+      ),
+  });
+
+  if (lifetime > 0 && appEl.dataset.cprLoggedIn === 'true') {
+    fetch(`${STATUS_URL}?product=${encodeURIComponent(appEl.dataset.cprProductId)}`, {
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin',
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (!data || typeof data.purchased !== 'number') return;
+        bought.textContent =
+          data.purchased >= lifetime
+            ? `You've already bought ${data.purchased}, the most allowed.`
+            : `You've already bought ${data.purchased} of ${lifetime}.`;
+        bought.hidden = false;
+      })
+      .catch(() => {});
+  }
 }
 
 export function applyLimitRule() {
+  const appEl = document.querySelector('[data-cpr-app]');
+  if (appEl) renderNotice(appEl);
   if (attached) return;
   attached = true;
 
@@ -94,7 +163,7 @@ export function applyLimitRule() {
         delete form.dataset.cprLimitOk;
         return;
       }
-      const extra = itemsForForm(appEl, form);
+      const extra = itemsForForm(form);
       if (!extra) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -122,7 +191,7 @@ export function applyLimitRule() {
       let extra = [];
       if (control.matches(PAYMENT_BUTTON_SELECTOR)) {
         const form = control.closest('form') || document.querySelector('form[action*="/cart/add"]');
-        extra = (form && itemsForForm(appEl, form)) || [];
+        extra = (form && itemsForForm(form)) || [];
         if (extra.length === 0) return;
       }
       event.preventDefault();

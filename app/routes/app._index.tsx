@@ -270,38 +270,178 @@ export default function Index() {
     isRuleActive(normalizeProductRules(product.rulesValue, product.legacyPickupOnly), ruleKey);
 
   const mismatches = auditFetcher.data?.mismatches ?? [];
+  const ruleName = activeRule === "preorder" ? "Preorder" : "Pickup Only";
+  const editPath = activeRule === "preorder" ? "/app/preorder" : "/app/pickup";
+  const ruleSummary = activeRule === "preorder"
+    ? "Shows a preorder badge and release date on the product page. Orders with these products get tagged and held until release."
+    : "Shows a pickup notice on the product page and keeps these products from shipping.";
+  const showShippingProfile = activeRule === "pickup" && !marketDrivenShipping;
+  const busy = fetcher.state !== "idle";
+  const hasFilters = Boolean(search) || activeOnly;
 
   return (
     <s-page heading="Product rules">
+      <s-button slot="primary-action" variant="primary" href={editPath}>
+        Add product to {ruleName}
+      </s-button>
+
       <s-section>
         <div className="rule-tabs" role="tablist" aria-label="Product rules">
           <button className={activeRule === "pickup" ? "rule-tab active" : "rule-tab"} onClick={() => changeRule("pickup")} role="tab" aria-selected={activeRule === "pickup"}>Pickup Only</button>
           <button className={activeRule === "preorder" ? "rule-tab active" : "rule-tab"} onClick={() => changeRule("preorder")} role="tab" aria-selected={activeRule === "preorder"}>Preorder</button>
         </div>
+        <p className="rule-summary">{ruleSummary}</p>
       </s-section>
-      <s-section>
+
+      {activeRule === "pickup" && (
+        <PickupCheckoutBanner
+          marketDrivenShipping={marketDrivenShipping}
+          appFunctionsRun={appFunctionsRun}
+          status={checkoutStatus}
+          submitting={checkoutFetcher.state !== "idle"}
+          result={checkoutFetcher.data}
+          onEnable={() => checkoutFetcher.submit({ action: "enableCheckout" }, { method: "post" })}
+        />
+      )}
+      {activeRule === "pickup" && auditFetcher.data?.ok === false && (
+        <s-banner tone="critical">
+          <p>{auditFetcher.data.message}</p>
+        </s-banner>
+      )}
+      {activeRule === "pickup" && auditFetcher.data?.auditMessage && (
+        <s-banner tone={mismatches.length > 0 ? "warning" : "success"}>
+          <p>{auditFetcher.data.auditMessage}</p>
+          {mismatches.length > 0 && (
+            <>
+              <ul>
+                {mismatches.map((mismatch) => (
+                  <li key={mismatch.productId}>
+                    {mismatch.title}: {mismatch.type === "missing_from_pickup"
+                      ? "should be assigned to the pickup profile"
+                      : "should be moved back to the default profile"}
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="edit-button"
+                disabled={auditFetcher.state !== "idle"}
+                onClick={() => auditFetcher.submit({ action: "fix" }, { method: "post" })}
+              >
+                Fix all
+              </button>
+            </>
+          )}
+        </s-banner>
+      )}
+      {tagSyncFetcher.data && "tagSyncMessage" in tagSyncFetcher.data && (
+        <s-banner tone="success">
+          <p>{tagSyncFetcher.data.tagSyncMessage}</p>
+        </s-banner>
+      )}
+      {tagSyncFetcher.data?.ok === false && (
+        <s-banner tone="critical">
+          <p>{tagSyncFetcher.data.message}</p>
+        </s-banner>
+      )}
+      {fetcher.data?.message && <s-banner tone="critical">{fetcher.data.message}</s-banner>}
+
+      <s-section padding="none" accessibilityLabel={`${ruleName} products`}>
         <div className="rule-toolbar">
           <form onSubmit={submitSearch} className="rule-search">
-            <input value={searchValue} onChange={(event) => setSearchValue(event.target.value)} placeholder="Search product title" aria-label="Search product title" />
+            <input value={searchValue} onChange={(event) => setSearchValue(event.target.value)} placeholder="Search products by title" aria-label="Search products by title" />
             <button type="submit">Search</button>
           </form>
           <label className="rule-active-filter">
             <input type="checkbox" checked={activeOnly} onChange={(event) => toggleActiveOnly(event.target.checked)} />
-            Show only active
+            Only products with {ruleName} on
           </label>
-          <button
-            type="button"
-            className="edit-button"
-            disabled={tagSyncFetcher.state !== "idle"}
-            title="Repairs the tags 'Show only active' filters on, for products enabled before this feature or via the legacy pickup metafield."
-            onClick={() => tagSyncFetcher.submit({ action: "syncTags" }, { method: "post" })}
-          >
-            {tagSyncFetcher.state !== "idle" ? "Syncing tags…" : "Sync tags"}
-          </button>
-          <div className="rule-actions">
-            {activeRule === "pickup" && !marketDrivenShipping && (
-              <>
-                <s-select label="Pickup Shipping Profile" value={pickupShippingProfileId} onChange={(event) => fetcher.submit({ action: "profile", profileId: (event.target as HTMLSelectElement).value }, { method: "post" })}>
+        </div>
+        <p className="rule-count" aria-live="polite">
+          {products.length} product{products.length === 1 ? "" : "s"} on this page
+          {activeOnly ? `, ${ruleName} on` : ""}
+        </p>
+
+        {products.length === 0 ? (
+          <div className="rule-empty">
+            <p className="rule-empty__title">{hasFilters ? "No products match" : `No products use ${ruleName} yet`}</p>
+            <p>
+              {hasFilters
+                ? "Try a different search, or clear the filter above."
+                : `Choose Add product to ${ruleName} to turn it on for your first product.`}
+            </p>
+          </div>
+        ) : (
+          <div className="rule-table-wrap">
+            <table className="rule-table">
+              <thead>
+                <tr>
+                  <th scope="col">Product</th>
+                  {activeRule === "preorder" && <th scope="col">Release date</th>}
+                  <th scope="col">{ruleName}</th>
+                  <th scope="col"><span className="visually-hidden">Edit</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {products.map((product) => {
+                  const enabled = isEnabled(product);
+                  const rules = normalizeProductRules(product.rulesValue, product.legacyPickupOnly);
+                  return (
+                    <tr key={product.id}>
+                      <th scope="row">
+                        <span className="product-cell">
+                          {product.featuredImage ? <img src={product.featuredImage.url} alt="" /> : <span className="product-cell__blank" aria-hidden="true" />}
+                          {product.title}
+                        </span>
+                      </th>
+                      {activeRule === "preorder" && <td>{rules.preorder?.releaseDate || <span className="rule-muted">Not set</span>}</td>}
+                      <td>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          className={enabled ? "rule-switch on" : "rule-switch"}
+                          aria-label={`${ruleName} for ${product.title}`}
+                          disabled={busy}
+                          onClick={() => fetcher.submit({ productId: product.id, rule: activeRule, enabled: String(!enabled) }, { method: "post" })}
+                        >
+                          <span className="rule-switch__track" aria-hidden="true"><span className="rule-switch__thumb" /></span>
+                          {enabled ? "On" : "Off"}
+                        </button>
+                      </td>
+                      <td className="actions"><button type="button" className="edit-button" onClick={() => navigate(`${editPath}?productId=${encodeURIComponent(product.id)}`)}>Edit</button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {(pageInfo.hasNextPage || searchParams.has("cursor")) && <div className="pagination">
+          {searchParams.has("cursor") && <button onClick={goToFirstPage}>First page</button>}
+          {pageInfo.hasNextPage && <button onClick={goToNextPage}>Next page</button>}
+        </div>}
+      </s-section>
+
+      <s-section heading="Maintenance">
+        <details className="rule-maintenance">
+          <summary>Fix tags{showShippingProfile ? " and shipping assignments" : ""}</summary>
+          <div className="rule-maintenance__body">
+            <div>
+              <p><strong>Sync tags.</strong> Repairs the tags that &quot;Only products with a rule on&quot; relies on, for products enabled before tags existed or through the old pickup metafield.</p>
+              <button
+                type="button"
+                className="edit-button"
+                disabled={tagSyncFetcher.state !== "idle"}
+                onClick={() => tagSyncFetcher.submit({ action: "syncTags" }, { method: "post" })}
+              >
+                {tagSyncFetcher.state !== "idle" ? "Syncing tags…" : "Sync tags"}
+              </button>
+            </div>
+            {showShippingProfile && (
+              <div>
+                <p><strong>Pickup shipping profile.</strong> Products with Pickup Only on are moved into this profile so they can&apos;t be shipped.</p>
+                <s-select label="Pickup shipping profile" value={pickupShippingProfileId} onChange={(event) => fetcher.submit({ action: "profile", profileId: (event.target as HTMLSelectElement).value }, { method: "post" })}>
                   <s-option value="">No profile</s-option>
                   {deliveryProfiles.map((profile) => <s-option key={profile.id} value={profile.id}>{profile.name}{profile.default ? " (default)" : ""}</s-option>)}
                 </s-select>
@@ -313,89 +453,10 @@ export default function Index() {
                 >
                   {auditFetcher.state !== "idle" ? "Checking…" : "Check assignments"}
                 </button>
-              </>
+              </div>
             )}
-            <s-link href={activeRule === "preorder" ? "/app/preorder" : "/app/pickup"}>Add product with this rule</s-link>
           </div>
-        </div>
-        {activeRule === "pickup" && (
-          <PickupCheckoutBanner
-            marketDrivenShipping={marketDrivenShipping}
-            appFunctionsRun={appFunctionsRun}
-            status={checkoutStatus}
-            submitting={checkoutFetcher.state !== "idle"}
-            result={checkoutFetcher.data}
-            onEnable={() => checkoutFetcher.submit({ action: "enableCheckout" }, { method: "post" })}
-          />
-        )}
-        {activeRule === "pickup" && auditFetcher.data?.ok === false && (
-          <s-banner tone="critical">
-            <p>{auditFetcher.data.message}</p>
-          </s-banner>
-        )}
-        {activeRule === "pickup" && auditFetcher.data?.auditMessage && (
-          <s-banner tone={mismatches.length > 0 ? "warning" : "success"}>
-            <p>{auditFetcher.data.auditMessage}</p>
-            {mismatches.length > 0 && (
-              <>
-                <ul>
-                  {mismatches.map((mismatch) => (
-                    <li key={mismatch.productId}>
-                      {mismatch.title} — {mismatch.type === "missing_from_pickup"
-                        ? "should be assigned to the pickup profile"
-                        : "should be moved back to the default profile"}
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  className="edit-button"
-                  disabled={auditFetcher.state !== "idle"}
-                  onClick={() => auditFetcher.submit({ action: "fix" }, { method: "post" })}
-                >
-                  Fix all
-                </button>
-              </>
-            )}
-          </s-banner>
-        )}
-        {tagSyncFetcher.data && "tagSyncMessage" in tagSyncFetcher.data && (
-          <s-banner tone="success">
-            <p>{tagSyncFetcher.data.tagSyncMessage}</p>
-          </s-banner>
-        )}
-        {tagSyncFetcher.data?.ok === false && (
-          <s-banner tone="critical">
-            <p>{tagSyncFetcher.data.message}</p>
-          </s-banner>
-        )}
-        <p className="rule-count">
-          Showing {products.length} {activeOnly ? "active " : ""}product{products.length === 1 ? "" : "s"}
-        </p>
-        <div className="rule-table-wrap">
-          <table className="rule-table">
-            <thead><tr><th scope="col">Product title</th>{activeRule === "preorder" && <th scope="col">Release date</th>}<th scope="col">Rule</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
-            <tbody>
-              {products.map((product) => {
-                const enabled = isEnabled(product);
-                const rules = normalizeProductRules(product.rulesValue, product.legacyPickupOnly);
-                return <tr key={product.id}>
-                  <th scope="row"><span className="product-cell">{product.featuredImage && <img src={product.featuredImage.url} alt="" />}{product.title}</span></th>
-                  {activeRule === "preorder" && <td>{rules.preorder?.releaseDate || "Not set"}</td>}
-                  <td>{activeRule === "preorder" ? "Preorder" : "Pickup only"}</td>
-                  <td><button className={enabled ? "status on" : "status off"} aria-label={`${enabled ? "Disable" : "Enable"} ${activeRule} for ${product.title}`} disabled={fetcher.state !== "idle"} onClick={() => fetcher.submit({ productId: product.id, rule: activeRule, enabled: String(!enabled) }, { method: "post" })}>{enabled ? "ON" : "OFF"}</button></td>
-                  <td className="actions"><button type="button" className="edit-button" onClick={() => navigate(`${activeRule === "preorder" ? "/app/preorder" : "/app/pickup"}?productId=${encodeURIComponent(product.id)}`)}>Edit</button></td>
-                </tr>;
-              })}
-            </tbody>
-          </table>
-        </div>
-        {(pageInfo.hasNextPage || searchParams.has("cursor")) && <div className="pagination">
-          {searchParams.has("cursor") && <button onClick={goToFirstPage}>First page</button>}
-          {pageInfo.hasNextPage && <button onClick={goToNextPage}>Next page</button>}
-        </div>}
-        {fetcher.data?.message && <s-banner tone="critical">{fetcher.data.message}</s-banner>}
-        {fetcher.data?.ok && !fetcher.data?.auditMessage && <s-banner tone="success">Rule updated.</s-banner>}
+        </details>
       </s-section>
     </s-page>
   );
@@ -439,21 +500,23 @@ function MarketsPickupSetupSteps() {
 function PickupCheckoutBanner({ marketDrivenShipping, appFunctionsRun, status, submitting, result, onEnable }: PickupCheckoutBannerProps) {
   if (!appFunctionsRun) {
     return marketDrivenShipping ? (
-      <s-banner tone="warning">
+      <s-banner tone="warning" heading="Set up Markets shipping so Pickup Only products can't ship">
         <p>
-          Your store uses market-driven shipping, so shipping profiles no longer keep Pickup Only products from
-          shipping. Set up your shipping rates so they skip Pickup Only products:
+          Your store uses market-driven shipping, so shipping profiles no longer keep these products from shipping.
+          Turning Pickup Only on or off here adds or removes the {PICKUP_ONLY_TAG} tag, and your shipping rates follow that tag.
         </p>
-        <MarketsPickupSetupSteps />
-        <p>Turning Pickup Only on or off in this app adds or removes the {PICKUP_ONLY_TAG} tag, so the collection stays up to date.</p>
+        <details className="rule-steps">
+          <summary>Show setup steps</summary>
+          <MarketsPickupSetupSteps />
+        </details>
       </s-banner>
     ) : (
-      <s-banner tone="info">
-        <p>
-          Pickup Only products are kept off shipping by the pickup shipping profile. When your store moves to
-          market-driven shipping, shipping profiles go away, and you&apos;ll set this up in Markets instead:
-        </p>
-        <MarketsPickupSetupSteps />
+      <s-banner tone="info" heading="Pickup Only products are kept off shipping by the pickup shipping profile">
+        <details className="rule-steps">
+          <summary>What changes when your store moves to market-driven shipping</summary>
+          <p>Shipping profiles go away, and you&apos;ll set this up in Markets instead:</p>
+          <MarketsPickupSetupSteps />
+        </details>
       </s-banner>
     );
   }

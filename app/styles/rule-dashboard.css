@@ -272,3 +272,56 @@ tr.row-dirty {
     width: 100%;
   }
 }
+
+/* --- Clarity pass --- */
+.rule-summary { margin: 0.75rem 0 0; color: #5c5f62; max-width: 60ch; }
+.rule-hint { margin: 0.5rem 0; color: #5c5f62; }
+.rule-muted { color: #8a8d90; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.rule-tab:focus-visible, .rule-switch:focus-visible, .edit-button:focus-visible {
+  outline: 2px solid #005bd3;
+  outline-offset: 2px;
+}
+.rule-tab:hover:not(.active) { color: #1f1f1f; background: #f4f5f6; }
+.rule-tab.active { border-bottom-color: #005bd3; }
+
+.rule-toolbar { padding: 1rem; }
+.rule-count { margin: 0; padding: 0 1rem 0.75rem; font-size: 0.9rem; }
+.rule-table-wrap { border-inline: 0; border-bottom: 0; border-radius: 0; }
+.pagination { padding: 0.75rem 1rem; }
+
+.rule-empty { padding: 2rem 1rem 2.5rem; text-align: center; color: #5c5f62; }
+.rule-empty__title { margin: 0 0 0.25rem; font-weight: 650; color: #1f1f1f; }
+
+.rule-switch {
+  appearance: none; display: inline-flex; align-items: center; gap: 0.6rem;
+  border: 0; background: transparent; cursor: pointer; padding: 0.25rem 0;
+  font: inherit; font-weight: 600; color: #6b7074; min-width: 4.5rem;
+}
+.rule-switch.on { color: #1f1f1f; }
+.rule-switch__track {
+  position: relative; width: 2.25rem; height: 1.25rem; border-radius: 999px;
+  background: #b5b8bb; transition: background 120ms;
+}
+.rule-switch.on .rule-switch__track { background: #008060; }
+.rule-switch__thumb {
+  position: absolute; top: 2px; left: 2px; width: 1rem; height: 1rem;
+  border-radius: 50%; background: #fff; transition: transform 120ms;
+}
+.rule-switch.on .rule-switch__thumb { transform: translateX(1rem); }
+.rule-switch:disabled { cursor: wait; opacity: 0.6; }
+
+.product-cell__blank { width: 2.5rem; height: 2.5rem; flex: 0 0 auto; border-radius: 5px; background: #e4e5e7; }
+.rule-table thead { font-weight: 600; }
+.rule-table tbody tr:hover { background: #fafbfb; }
+.rule-table td.actions { justify-content: flex-end; }
+
+.rule-steps summary, .rule-maintenance summary { cursor: pointer; font-weight: 600; }
+.rule-steps { margin-top: 0.5rem; }
+.rule-maintenance__body { display: grid; gap: 1.5rem; margin-top: 1rem; max-width: 40rem; }
+.rule-maintenance__body p { margin: 0 0 0.5rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rule-switch__track, .rule-switch__thumb { transition: none; }
+}

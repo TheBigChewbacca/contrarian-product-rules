@@ -52,6 +52,16 @@ url = "https://contrarian-product-rules-198806279895.us-west1.run.app/apps/cpr"
 subpath = "cpr"
 prefix = "apps"
 
+# Network access (storefront CSP). Everything the storefront code calls is on
+# the shop's own domain: /apps/cpr/* is the app proxy (Shopify forwards it to
+# Cloud Run server-side, so the run.app URL is never contacted from the
+# browser) and /cart.js is the shop's. The theme extension's assets are served
+# by Shopify. So nothing external to declare. Kept here so `shopify app deploy`
+# doesn't undo what the Dev Dashboard shows.
+[network_access]
+allowed_navigation_hosts = []
+allowed_sources = []
+
 [auth]
 redirect_urls = [
   "https://contrarian-product-rules-198806279895.us-west1.run.app/auth/callback",

@@ -257,8 +257,8 @@ export default function PreorderPage() {
             <input
               value={searchValue}
               onChange={(event) => setSearchValue(event.target.value)}
-              placeholder="Search product title"
-              aria-label="Search product title"
+              placeholder="Search products by title"
+              aria-label="Search products by title"
               disabled={!!initial.focusedProductId}
             />
             <button type="submit" disabled={!!initial.focusedProductId}>Search</button>
@@ -270,7 +270,7 @@ export default function PreorderPage() {
               onChange={(event) => toggleActiveOnly(event.target.checked)}
               disabled={!!initial.focusedProductId}
             />
-            Show only active
+            Only products with Preorder on
           </label>
           {initial.focusedProductId && (
             <button type="button" className="edit-button" onClick={clearFocusedProduct}>Show all products</button>
@@ -282,8 +282,11 @@ export default function PreorderPage() {
         ))}
         {fetcher.data?.ok && <s-banner tone="success">Preorder changes saved.</s-banner>}
 
-        <div className="bulk-bar">
-          <span className="bulk-bar__label">{selected.size} selected</span>
+        {selected.size === 0 && initial.products.length > 1 && (
+          <p className="rule-hint">Tick products in the table to change several at once.</p>
+        )}
+        {selected.size > 0 && <div className="bulk-bar">
+          <span className="bulk-bar__label">Change {selected.size} selected product{selected.size === 1 ? "" : "s"}:</span>
           <label className="bulk-bar__field">
             <input
               type="checkbox"
@@ -323,7 +326,7 @@ export default function PreorderPage() {
           <button type="button" className="edit-button" onClick={applyBulkValues} disabled={selected.size === 0 || bulkTouched.size === 0}>
             Apply to selected
           </button>
-        </div>
+        </div>}
 
         <p className="rule-count">
           Showing {initial.products.length} {initial.activeOnly ? "active " : ""}

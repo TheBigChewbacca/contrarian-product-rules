@@ -4,7 +4,9 @@ import { useFetcher, useLoaderData, useNavigate, useSearchParams } from "react-r
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import {
+  createDefaultLimitRule,
   createDefaultPreorderRule,
+  isLimitActive,
   isRuleActive,
   normalizeProductRules,
   PICKUP_ONLY_TAG,
@@ -26,6 +28,7 @@ import {
   saveProductRules,
   syncPickupShipping,
   backfillProductRuleTags,
+  LIMIT_TAG,
   type GraphQLUserError,
   type PickupProfileMismatch,
 } from "../lib/product-rules.server";
@@ -40,16 +43,16 @@ import "../styles/rule-dashboard.css";
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   const url = new URL(request.url);
-  const rule = url.searchParams.get("rule") === "preorder" ? "preorder" : "pickup";
+  const ruleParam = url.searchParams.get("rule");
+  const rule = ruleParam === "preorder" ? "preorder" : ruleParam === "limits" ? "limits" : "pickup";
   const search = url.searchParams.get("search") ?? "";
   const cursor = url.searchParams.get("cursor") || undefined;
   const activeOnly = url.searchParams.get("active") === "true";
-  const ruleKey = rule === "preorder" ? "preorder" : "pickup_only";
 
   // "Show only active" filters with a native Shopify tag: query instead of
   // paging the whole catalog into memory (see syncProductRuleTags).
   const shopifySearch = activeOnly
-    ? [search, `tag:'${productRuleTag(ruleKey)}'`].filter(Boolean).join(" ")
+    ? [search, `tag:'${rule === "limits" ? LIMIT_TAG : productRuleTag(rule === "preorder" ? "preorder" : "pickup_only")}'`].filter(Boolean).join(" ")
     : search;
 
   // Merchant delivery profiles don't exist on market-driven shops, so the
@@ -182,7 +185,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   const productId = String(formData.get("productId") || "");
-  const rule = formData.get("rule") === "preorder" ? "preorder" : "pickup";
+  const ruleField = formData.get("rule");
+  const rule = ruleField === "preorder" ? "preorder" : ruleField === "limits" ? "limits" : "pickup";
 
   if (!productId) return { ok: false, message: "A product is required." };
 
@@ -190,9 +194,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (!product) return { ok: false, message: "Product not found." };
   const existing = resolveProductRules(product).rules;
   const enabled = formData.get("enabled") === "true";
+  if (rule === "limits" && enabled && !isLimitActive({ ...(existing.limit ?? createDefaultLimitRule()), enabled })) {
+    return { ok: false, message: "Set a per-order or lifetime limit before turning this on." };
+  }
   const rules: ProductRulesV1 = rule === "preorder"
     ? { ...existing, preorder: { ...(existing.preorder ?? createDefaultPreorderRule()), enabled } }
-    : { ...existing, pickup_only: { ...existing.pickup_only, enabled } };
+    : rule === "limits"
+      ? { ...existing, limit: { ...(existing.limit ?? createDefaultLimitRule()), enabled } }
+      : { ...existing, pickup_only: { ...existing.pickup_only, enabled } };
   const errors = await saveProductRules(admin, productId, rules);
 
   let profileErrors: GraphQLUserError[] = [];
@@ -226,9 +235,9 @@ export default function Index() {
   const checkoutFetcher = useFetcher<typeof action>();
   const navigate = useNavigate();
   const [searchValue, setSearchValue] = useState(search);
-  const activeRule = rule === "preorder" ? "preorder" : "pickup";
+  const activeRule = rule;
 
-  const changeRule = (nextRule: "pickup" | "preorder") => {
+  const changeRule = (nextRule: "pickup" | "preorder" | "limits") => {
     const next = new URLSearchParams(searchParams);
     next.set("rule", nextRule);
     next.delete("cursor");
@@ -265,16 +274,21 @@ export default function Index() {
     setSearchParams(next);
   };
 
-  const ruleKey = activeRule === "preorder" ? "preorder" : "pickup_only";
-  const isEnabled = (product: (typeof products)[number]) =>
-    isRuleActive(normalizeProductRules(product.rulesValue, product.legacyPickupOnly), ruleKey);
+  const isEnabled = (product: (typeof products)[number]) => {
+    const productRules = normalizeProductRules(product.rulesValue, product.legacyPickupOnly);
+    if (activeRule === "limits") return isLimitActive(productRules.limit);
+    return isRuleActive(productRules, activeRule === "preorder" ? "preorder" : "pickup_only");
+  };
 
   const mismatches = auditFetcher.data?.mismatches ?? [];
-  const ruleName = activeRule === "preorder" ? "Preorder" : "Pickup Only";
-  const editPath = activeRule === "preorder" ? "/app/preorder" : "/app/pickup";
+  const ruleName = activeRule === "preorder" ? "Preorder" : activeRule === "limits" ? "Quantity limit" : "Pickup Only";
+  const editPath = activeRule === "preorder" ? "/app/preorder" : activeRule === "limits" ? "/app/limits" : "/app/pickup";
+  const addLabel = activeRule === "limits" ? "Add a quantity limit" : `Add product to ${ruleName}`;
   const ruleSummary = activeRule === "preorder"
     ? "Shows a preorder badge and release date on the product page. Orders with these products get tagged and held until release."
-    : "Shows a pickup notice on the product page and keeps these products from shipping.";
+    : activeRule === "limits"
+      ? "Caps how many of a product one customer can buy, per order and over their lifetime. Enforced on the storefront product page and cart."
+      : "Shows a pickup notice on the product page and keeps these products from shipping.";
   const showShippingProfile = activeRule === "pickup" && !marketDrivenShipping;
   const busy = fetcher.state !== "idle";
   const hasFilters = Boolean(search) || activeOnly;
@@ -282,13 +296,14 @@ export default function Index() {
   return (
     <s-page heading="Product rules">
       <s-button slot="primary-action" variant="primary" href={editPath}>
-        Add product to {ruleName}
+        {addLabel}
       </s-button>
 
       <s-section>
         <div className="rule-tabs" role="tablist" aria-label="Product rules">
           <button className={activeRule === "pickup" ? "rule-tab active" : "rule-tab"} onClick={() => changeRule("pickup")} role="tab" aria-selected={activeRule === "pickup"}>Pickup Only</button>
           <button className={activeRule === "preorder" ? "rule-tab active" : "rule-tab"} onClick={() => changeRule("preorder")} role="tab" aria-selected={activeRule === "preorder"}>Preorder</button>
+          <button className={activeRule === "limits" ? "rule-tab active" : "rule-tab"} onClick={() => changeRule("limits")} role="tab" aria-selected={activeRule === "limits"}>Quantity limits</button>
         </div>
         <p className="rule-summary">{ruleSummary}</p>
       </s-section>
@@ -368,7 +383,7 @@ export default function Index() {
             <p>
               {hasFilters
                 ? "Try a different search, or clear the filter above."
-                : `Choose Add product to ${ruleName} to turn it on for your first product.`}
+                : `Choose ${addLabel} to turn it on for your first product.`}
             </p>
           </div>
         ) : (
@@ -378,6 +393,7 @@ export default function Index() {
                 <tr>
                   <th scope="col">Product</th>
                   {activeRule === "preorder" && <th scope="col">Release date</th>}
+                  {activeRule === "limits" && <th scope="col">Limits</th>}
                   <th scope="col">{ruleName}</th>
                   <th scope="col"><span className="visually-hidden">Edit</span></th>
                 </tr>
@@ -395,6 +411,7 @@ export default function Index() {
                         </span>
                       </th>
                       {activeRule === "preorder" && <td>{rules.preorder?.releaseDate || <span className="rule-muted">Not set</span>}</td>}
+                      {activeRule === "limits" && <td>{limitSummary(rules.limit)}</td>}
                       <td>
                         <button
                           type="button"
@@ -402,7 +419,7 @@ export default function Index() {
                           aria-checked={enabled}
                           className={enabled ? "rule-switch on" : "rule-switch"}
                           aria-label={`${ruleName} for ${product.title}`}
-                          disabled={busy}
+                          disabled={busy || (activeRule === "limits" && !enabled && !isLimitActive({ ...(rules.limit ?? createDefaultLimitRule()), enabled: true }))}
                           onClick={() => fetcher.submit({ productId: product.id, rule: activeRule, enabled: String(!enabled) }, { method: "post" })}
                         >
                           <span className="rule-switch__track" aria-hidden="true"><span className="rule-switch__thumb" /></span>
@@ -460,6 +477,13 @@ export default function Index() {
       </s-section>
     </s-page>
   );
+}
+
+function limitSummary(limit: ReturnType<typeof normalizeProductRules>["limit"]) {
+  const parts: string[] = [];
+  if (limit?.perOrder) parts.push(`${limit.perOrder} per order`);
+  if (limit?.lifetime) parts.push(`${limit.lifetime} lifetime`);
+  return parts.length > 0 ? parts.join(", ") : <span className="rule-muted">Not set</span>;
 }
 
 type PickupCheckoutBannerProps = {

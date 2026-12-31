@@ -104,6 +104,7 @@ export default function PickupOnlyPage() {
 
   return (
     <s-page heading="Pickup Only">
+      <s-link slot="breadcrumb-actions" href="/app">Product rules</s-link>
       <s-button slot="primary-action" variant="primary" onClick={() => fetcher.submit(
         { productId: product?.id ?? "", enabled: String(enabled), message },
         { method: "post" },

@@ -241,6 +241,7 @@ export default function PreorderPage() {
 
   return (
     <s-page heading="Preorder">
+      <s-link slot="breadcrumb-actions" href="/app">Product rules</s-link>
       <s-button
         slot="primary-action"
         variant="primary"

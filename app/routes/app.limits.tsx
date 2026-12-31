@@ -115,6 +115,7 @@ export default function LimitsPage() {
 
   return (
     <s-page heading="Quantity limits">
+      <s-link slot="breadcrumb-actions" href="/app">Product rules</s-link>
       <s-button
         slot="primary-action"
         variant="primary"
